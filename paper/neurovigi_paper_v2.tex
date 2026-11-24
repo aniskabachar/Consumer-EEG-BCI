@@ -1,0 +1,474 @@
+%=====================================================================
+%  Draft 2 (2026-11-24). Supersedes the September draft.
+%  Every number comes from evaluation/paper_stats.py (tables are \input
+%  from tables/, figures from figures/). Re-run that script to regenerate.
+%  Compile: pdflatex neurovigi_paper_v2 && pdflatex neurovigi_paper_v2
+%=====================================================================
+\documentclass[conference]{IEEEtran}
+
+\usepackage{cite}
+\usepackage{amsmath,amssymb,amsfonts}
+\usepackage{algorithm}
+\usepackage{algpseudocode}
+\usepackage{graphicx}
+\usepackage{textcomp}
+\usepackage{xcolor}
+\usepackage{booktabs}
+\usepackage{multirow}
+\usepackage{array}
+\usepackage{enumitem}
+\usepackage{tikz}
+\usetikzlibrary{arrows.meta,positioning,fit,backgrounds,calc}
+\usepackage[hidelinks]{hyperref}
+\graphicspath{{figures/}}
+\newcommand{\NOISETEXT}{Noise is added independently to each model's input, and each session is still scored only by its own held-out fold models. Single models lose 2.9--4.1 points at 6\,dB SNR. The final pipeline stays within 0.2 points of its clean accuracy down to 14\,dB and keeps 81.25\% at 6\,dB (a drop of 2.15 points), still above every single model on clean data. Smoothing is the main source of this robustness: it roughly halves the 6\,dB drop of v2 (2.85 to 1.48 points), since uncorrelated noise in individual windows averages out over 45\,s.}
+\newcommand{\LATENCYTEXT}{The full ensemble needs a median of 26.7\,ms on the laptop GPU and 28.8\,ms on the CPU per update (95th percentile below 70\,ms), far within the 1\,s update interval; smoothing adds negligible cost. These are batch-1 timings in eager PyTorch on Windows without optimisation, so they are upper bounds rather than tuned edge-device figures.}
+
+\tikzset{
+  blk/.style={rectangle, rounded corners=2pt, draw=black!70, fill=blue!5, minimum height=7mm,
+              align=center, font=\scriptsize, inner sep=3pt},
+  pre/.style={blk, fill=gray!10},
+  net/.style={blk, fill=teal!10, draw=teal!70, minimum width=27mm},
+  post/.style={blk, fill=orange!12, draw=orange!70},
+  ar/.style={-{Stealth[length=1.6mm]}, draw=black!75, thick},
+}
+
+\begin{document}
+
+\title{AI-Enhanced Signal Processing Pipeline for\\Consumer-Grade EEG-Based Brain--Computer Interface:\\
+Few-Channel Driver Drowsiness Detection with Leak-Free Cross-Session Evaluation}
+
+\author{
+\IEEEauthorblockN{Aniska Bachar}
+\IEEEauthorblockA{\textit{Dept. of Artificial Intelligence \& Machine Learning}\\
+\textit{Thakur College of Engineering and Technology}\\
+Mumbai, India\\
+aniskabachar@gmail.com}
+\and
+\IEEEauthorblockN{Altamash Shaikh}
+\IEEEauthorblockA{\textit{Dept. of Artificial Intelligence \& Machine Learning}\\
+\textit{Thakur College of Engineering and Technology}\\
+Mumbai, India\\
+altamashshaikh0069@gmail.com}
+\and
+\IEEEauthorblockN{Deepthi Rapeti}
+\IEEEauthorblockA{\textit{Dept. of Artificial Intelligence \& Machine Learning}\\
+\textit{Thakur College of Engineering and Technology}\\
+Mumbai, India\\
+deepthirapeti@tcetmumbai.org}
+}
+
+\maketitle
+
+%======================================================================
+\begin{abstract}
+Electroencephalography (EEG) can track driver vigilance directly, but practical systems must work with few electrodes, tolerate noise, and generalise to people they were not trained on. We present a five-channel pipeline (FT7, FT8, T7, PZ, O2) that combines a 1D U-Net signal enhancement network (SEN), an EEGNet-style convolutional block, a bidirectional LSTM and temporal attention (258,707 parameters), and adds two training-free components: an ensemble of three model variants that differ in window length and normalisation, and a causal 45\,s moving average of the drowsiness probability. All results use leave-one-session-out cross-validation on the 23 sessions of SEED-VIG, with early stopping driven by separate validation sessions so that the test session never influences training or model selection. A single model reaches 76.45\% accuracy (AUC 0.798) on 162,817 held-out two-second windows; the full pipeline reaches \textbf{83.40\% accuracy, macro-F1 0.807 and AUC 0.864}, with 18 of 23 sessions at or above 80\%, against 74.10\% for a minimal CNN baseline and 65.3\% for always predicting ``alert''. Temporal smoothing provides most of the gain; the ensemble adds a further 0.8--1.8 points that are not statistically significant over the best smoothed single model. Accuracy degrades gracefully under additive Gaussian noise, and the full ensemble runs in a few milliseconds per second of EEG on a laptop GPU. We also show that the protocol in our earlier draft, which selected the training epoch on the test subject, overstated single-model accuracy by 3.2 points.
+\end{abstract}
+
+\begin{IEEEkeywords}
+Brain--computer interface, EEG, driver drowsiness, few-channel EEG, signal enhancement network, temporal smoothing, ensemble, leave-one-session-out cross-validation, SEED-VIG.
+\end{IEEEkeywords}
+
+%======================================================================
+\section{Introduction}
+
+Drowsy driving is a recognised contributor to road crashes~\cite{who2023road}. Camera-based driver monitoring estimates drowsiness from eye closure (PERCLOS), blinks and head pose, but depends on lighting and an unobstructed view of the eyes, and only responds once behavioural signs appear. EEG measures cortical activity directly and is widely used to study vigilance~\cite{zheng2017seedvig}.
+
+Moving EEG from the laboratory to a vehicle raises three competing constraints:
+\begin{enumerate}[leftmargin=*]
+  \item \textbf{Few electrodes.} Clinical montages use 32--64 wet electrodes; a wearable device can only afford a handful, which limits spatial information.
+  \item \textbf{Noise versus compute.} Motion, poor contact and ocular or muscle artefacts contaminate the signal, while multichannel artefact removal such as ICA needs many channels and long buffers.
+  \item \textbf{Inter-subject variability.} A model must work on a new person without calibration, which can only be measured by holding out entire people or sessions.
+\end{enumerate}
+
+\subsection{Contributions}
+\begin{enumerate}[leftmargin=*]
+  \item A five-channel network (SEN + EEGNet block + BiLSTM + attention) trained end to end on raw, band-pass filtered EEG (Section~\ref{sec:method}).
+  \item A leak-free leave-one-session-out protocol with an inner validation split, and a quantitative account of how much our earlier protocol inflated results (Section~\ref{sec:protocol}).
+  \item Two training-free improvements: a causal moving average of the drowsiness probability and an ensemble of three variants (2\,s windows with per-window or per-session normalisation, and 4\,s windows), together raising accuracy from 76.45\% to 83.40\% (Section~\ref{sec:results}).
+  \item A complete, reproducible evaluation: baseline comparison, paired significance tests, per-session results, sensitivity to the smoothing window, noise robustness of the full pipeline and measured inference latency.
+\end{enumerate}
+
+\subsection{Research Questions}
+\begin{itemize}[leftmargin=*]
+  \item[\textbf{RQ1}] How accurately can five EEG channels classify alert versus drowsy driving on sessions never seen in training?
+  \item[\textbf{RQ2}] How much does integrating evidence over time (causal smoothing) improve the decision?
+  \item[\textbf{RQ3}] Does combining models trained with different window lengths and normalisation schemes help?
+  \item[\textbf{RQ4}] How robust is the pipeline to additive noise?
+  \item[\textbf{RQ5}] Does the full pipeline run in real time on commodity hardware?
+\end{itemize}
+
+%======================================================================
+\section{Related Work}
+
+\textbf{Spectral correlates of drowsiness.} Declining vigilance is accompanied by increased theta and alpha power and reduced beta activity. Early systems fed hand-crafted features such as power spectral density or differential entropy (DE) into shallow classifiers~\cite{duan2012differential,zheng2017seedvig}. Zheng and Lu introduced SEED-VIG and estimated PERCLOS from EEG and forehead EOG~\cite{zheng2017seedvig}; Chai et al.\ classified driver fatigue using independent component features~\cite{chai2016driver}.
+
+\textbf{Deep networks for raw EEG.} Schirrmeister et al.\ showed that convolutional networks learn spectral and spatial filters directly from raw EEG~\cite{schirrmeister2017deep}, and EEGNet achieves this with depthwise and separable convolutions and very few parameters~\cite{lawhern2018eegnet}. Recurrent layers and attention~\cite{vaswani2017attention} are commonly added to model longer temporal context. Cui et al.\ demonstrated compact, interpretable cross-subject drowsiness detection from a single EEG channel~\cite{cui2022compact}, showing that few-channel systems are viable.
+
+\textbf{Denoising.} Band-pass and notch filters remove out-of-band interference but not in-band artefacts. Learned denoisers trained on EEGDenoiseNet separate ocular and muscle artefacts from EEG~\cite{zhang2021eegdenoisenet}. Our SEN follows the U-Net encoder--decoder design~\cite{ronneberger2015u} but is trained jointly with the classifier, so it is optimised for the decision rather than for reconstruction.
+
+\textbf{Evaluation.} Accuracy reported under subject-dependent splits, or with hyper-parameters or stopping points chosen on test data, does not reflect performance on new users. We therefore hold out whole sessions and choose every setting on separate validation sessions.
+
+%======================================================================
+\section{Problem Formulation}
+
+\subsection{Signal and Windows}
+SEED-VIG provides 17 EEG channels over temporal and posterior sites, sampled at $f_s=200$\,Hz. We keep five:
+\begin{equation}
+  \mathcal{C}=\{\text{FT7},\text{FT8},\text{T7},\text{PZ},\text{O2}\},\qquad C=|\mathcal{C}|=5.
+\end{equation}
+SEED-VIG has no forehead EEG channels, so this is \emph{not} a forehead-headband montage. Each session is cut into windows $\mathbf{X}_n\in\mathbb{R}^{C\times L}$ of $T_w$ seconds ($L=T_wf_s$) taken every $\Delta$ seconds. The base configuration uses $T_w=2$\,s ($L=400$) and $\Delta=1$\,s, so consecutive windows overlap by 50\%.
+
+\subsection{Labels}
+PERCLOS (the fraction of time the eyes are closed) is provided for consecutive 8\,s segments from eye-tracking glasses~\cite{zheng2017seedvig}. Each value is expanded to sample resolution and a window is labelled drowsy if the median PERCLOS inside it exceeds 0.5:
+\begin{equation}
+  y_n=\mathbb{1}\left[\operatorname{median}_{t\in\text{window }n}P_t>0.5\right].
+\end{equation}
+No windows are discarded. The resulting corpus has 162,817 windows: 106,310 alert (65.3\%) and 56,507 drowsy (34.7\%), so always predicting ``alert'' gives 65.3\%.
+
+\subsection{Noise Model}
+To probe robustness we add white Gaussian noise scaled by the per-channel standard deviation $\boldsymbol{\sigma}$ of the whole (normalised) dataset:
+\begin{equation}
+  \mathbf{X}^{(\gamma)}=\mathbf{X}+\gamma\,\boldsymbol{\sigma}\odot\boldsymbol{\mathcal{E}},\qquad \boldsymbol{\mathcal{E}}\sim\mathcal{N}(\mathbf{0},\mathbf{I}),
+  \label{eq:noise}
+\end{equation}
+with $\gamma\in\{0,0.05,0.1,0.2,0.3,0.5\}$, i.e.\ an approximate SNR of $-20\log_{10}\gamma$: 26, 20, 14, 10 and 6\,dB. This tests generic broadband noise only, not real motion or electrode-contact artefacts.
+
+%======================================================================
+\section{Method}
+\label{sec:method}
+
+\begin{figure*}[t]
+\centering
+\resizebox{\textwidth}{!}{%
+\begin{tikzpicture}[node distance=5mm]
+\node[pre] (raw) {Raw EEG\\5 ch @ 200\,Hz};
+\node[pre, right=of raw] (filt) {Band-pass 0.5--45\,Hz\\Notch 50\,Hz};
+\node[net, right=9mm of filt] (m3) {\textbf{v3}: 2\,s window\\per-session norm.};
+\node[net, above=3mm of m3] (m2) {\textbf{v2}: 2\,s window\\per-window norm.};
+\node[net, below=3mm of m3] (m4) {\textbf{v4}: 4\,s window\\per-window norm.};
+\node[post, right=9mm of m3] (avg) {Average\\$P(\text{drowsy})$\\(1\,s grid)};
+\node[post, right=of avg] (sm) {Causal moving\\average, 45\,s};
+\node[post, right=of sm] (thr) {Threshold 0.5};
+\node[pre, right=of thr] (out) {Alert /\\Drowsy};
+\draw[ar] (raw) -- (filt);
+\foreach \m in {m2,m3,m4} { \draw[ar] (filt.east) -- (\m.west); \draw[ar] (\m.east) -- (avg.west); }
+\draw[ar] (avg) -- (sm); \draw[ar] (sm) -- (thr); \draw[ar] (thr) -- (out);
+\begin{scope}[on background layer]
+\node[draw=teal!60, fill=teal!4, dashed, rounded corners, fit=(m2)(m4), inner sep=2.5mm,
+      label={[font=\scriptsize]above:{Same network in each branch (SEN, EEGNet block, BiLSTM, attention, head)}}] {};
+\end{scope}
+\end{tikzpicture}}
+\caption{Inference pipeline. Three networks with the same architecture but different input windows and normalisation score the latest EEG every second (v4 every 2\,s). Their drowsiness probabilities are averaged, smoothed causally over the last 45\,s and thresholded at 0.5. No component is fitted on test data.}
+\label{fig:pipeline}
+\end{figure*}
+
+\subsection{Pre-processing}
+Each session is filtered with a 5th-order zero-phase Butterworth band-pass (0.5--45\,Hz) and a 50\,Hz notch ($Q=30$). Two normalisation schemes are used:
+\begin{itemize}[leftmargin=*]
+  \item \textbf{Per-window}: each window is z-scored per channel.
+  \item \textbf{Per-session}: each channel is standardised with the median and median absolute deviation of the first 300\,s of the session (a short calibration period) and clipped to $\pm10$.
+\end{itemize}
+Zero-phase filtering is applied offline; an online system would use a causal filter.
+
+\subsection{Network}
+The network (Table~\ref{tab:arch}) has two parts trained jointly with a cross-entropy loss.
+
+\textbf{Signal enhancement network (SEN).} A learned $1\times1$ spatial mixing of the five channels is followed by a 1D U-Net: two encoder stages (32 and 64 filters, kernel sizes 7/5 and 5/3, batch normalisation and ELU) each followed by max-pooling, a bottleneck (128$\rightarrow$64 filters, dropout 0.3), and two decoder stages that max-unpool, concatenate the matching encoder features and convolve. The output is added to the input:
+\begin{equation}
+  \tilde{\mathbf{X}}=\mathbf{X}+\mathcal{F}_\theta(\mathbf{X}),
+\end{equation}
+so the SEN learns a correction to the signal rather than the signal itself.
+
+\textbf{EEGNet block}~\cite{lawhern2018eegnet}. A temporal convolution (8 filters, kernel $1\times64$), a depthwise spatial convolution across the five channels (depth multiplier 2), average pooling by 4, a $1\times16$ convolution to 16 maps and average pooling by 8 turn a 400-sample window into a sequence of $T'=12$ feature vectors of size 16 ($T'=25$ for 4\,s windows).
+
+\textbf{BiLSTM and attention.} A two-layer bidirectional LSTM (64 units per direction, dropout 0.3) produces $\mathbf{h}_t\in\mathbb{R}^{128}$. A linear scoring layer gives attention weights $\alpha_t=\operatorname{softmax}_t(\mathbf{w}^\top\mathbf{h}_t+b)$ and a context $\mathbf{c}=\sum_t\alpha_t\mathbf{h}_t$, which a head ($128\rightarrow64\rightarrow32\rightarrow2$ with batch normalisation, ELU and dropout 0.4/0.3) maps to class probabilities.
+
+\begin{table}[t]
+\caption{Network Components and Trainable Parameters (counted from the implementation).}
+\label{tab:arch}
+\centering
+\footnotesize
+\begin{tabular}{@{}llr@{}}
+\toprule
+\textbf{Module} & \textbf{Component} & \textbf{Params} \\
+\midrule
+\multirow{6}{*}{SEN} & Spatial mixing ($1\times1$ conv + BN) & 35 \\
+ & Encoder 1 (5$\rightarrow$32$\rightarrow$32, $k$=7, 5) & 6,432 \\
+ & Encoder 2 (32$\rightarrow$64$\rightarrow$64, $k$=5, 3) & 22,912 \\
+ & Bottleneck (64$\rightarrow$128$\rightarrow$64, $k$=3) & 49,728 \\
+ & Decoder 2 (128$\rightarrow$32, $k$=5) & 20,576 \\
+ & Decoder 1 (64$\rightarrow$5$\rightarrow$5, $k$=7, 1) + residual & 2,285 \\
+\midrule
+\multirow{4}{*}{Classifier} & EEGNet block ($F_1$=8, $D$=2, $F_2$=16) & 4,768 \\
+ & BiLSTM, 2 layers, 64 units/direction & 141,312 \\
+ & Attention scoring ($128\rightarrow1$) & 129 \\
+ & Head ($128\rightarrow64\rightarrow32\rightarrow2$) & 10,530 \\
+\midrule
+\textbf{Total} & & \textbf{258,707} \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\subsection{Training}
+Each fold trains a fresh network with AdamW (learning rate $10^{-3}$, weight decay $10^{-4}$), cosine annealing to $10^{-6}$ over at most 40 epochs, batch size 256, class-weighted cross-entropy, gradient clipping at norm 1.0 and mixed precision. Training windows are augmented with Gaussian noise ($p=0.3$, up to 0.15 of the signal scale), amplitude scaling ($p=0.4$, $\times0.8$--$1.2$) and random channel dropout ($p=0.2$). Training stops after 10 epochs without improvement in validation accuracy, and the weights with the best validation accuracy are kept.
+
+\subsection{Model Variants and Ensemble}
+We train three variants with the same architecture and protocol: \textbf{v2} (2\,s windows, 1\,s step, per-window normalisation), \textbf{v3} (2\,s windows, per-session normalisation) and \textbf{v4} (4\,s windows, 2\,s step, per-window normalisation). For each test session, the three fold models that never saw it produce drowsiness probabilities. v4 outputs are mapped to the 1\,s grid by taking, at each second, the most recent v4 window that has already ended, so no future data is used. The ensemble probability is the unweighted mean.
+
+\subsection{Causal Temporal Smoothing}
+Vigilance changes over tens of seconds, whereas each window covers only 2--4\,s. The final probability at second $t$ is the mean over the last $K$ seconds:
+\begin{equation}
+  \bar{P}_t=\frac{1}{\min(K,t)}\sum_{j=\max(1,t-K+1)}^{t}P_j,\qquad K=45,
+\end{equation}
+and the window is labelled drowsy if $\bar{P}_t\ge0.5$. The filter uses only past outputs, so it can run online; the cost is a response lag of up to about $K$ seconds. $K=45$\,s was fixed while developing v2 and was not re-tuned for the ensemble. We also tried tuning the decision threshold per fold on validation sessions; it lowered accuracy (79.2\% versus 81.7\% for v2) because the best validation threshold did not transfer to some test sessions (one fell to 26.6\%), so the threshold stays at 0.5.
+
+\begin{algorithm}[t]
+\caption{Streaming Inference (one update per second)}
+\label{alg:stream}
+\begin{algorithmic}[1]
+\Require filtered stream at 200\,Hz; models $f_{v2},f_{v3},f_{v4}$; $K=45$
+\State $\mathcal{Q}\gets$ empty queue of the last $K$ probabilities
+\While{stream is running (once per second $t$)}
+  \State $p_2\gets f_{v2}(\text{z-score(last 2\,s)})$
+  \State $p_3\gets f_{v3}(\text{session-norm(last 2\,s)})$
+  \If{$t$ is even} $p_4\gets f_{v4}(\text{z-score(last 4\,s)})$ \EndIf
+  \State push $(p_2+p_3+p_4)/3$ into $\mathcal{Q}$ (drop oldest beyond $K$)
+  \State $\bar{P}_t\gets\operatorname{mean}(\mathcal{Q})$
+  \State \textbf{emit} Drowsy if $\bar{P}_t\ge0.5$ else Alert
+\EndWhile
+\end{algorithmic}
+\end{algorithm}
+
+%======================================================================
+\section{Experimental Setup}
+\label{sec:protocol}
+
+\subsection{Dataset}
+SEED-VIG~\cite{zheng2017seedvig} contains 23 sessions of about two hours of monotonous simulated driving, recorded with wet electrodes. File naming indicates 21 distinct participants, two of whom contributed two sessions each. Our five channels give 162,817 two-second windows (about 45.2\,h of EEG). The data were obtained from the dataset's authors on request and are not redistributed.
+
+\subsection{Leave-One-Session-Out Protocol}
+For each of the 23 folds, one session is the test set, three other sessions (drawn with a fixed seed) form the validation set used for early stopping, and the remaining 19 sessions are used for training. Every reported number is computed on test sessions only, with each session scored by the fold models that never saw it. Because two participants have two sessions, a participant can appear in training while another of their sessions is tested; excluding these four test sessions changes the final accuracy from 83.40\% to 83.28\%, so this has negligible effect.
+
+\textbf{Correction of our earlier protocol.} Our previous draft selected the best training epoch by test-subject accuracy. Re-running the identical architecture with the validation split above lowers single-model accuracy from 79.70\% to 76.45\% (AUC 0.817 to 0.798). The earlier noise-robustness figures (84.2\% clean, 81.1\% at 6\,dB) were also computed with one fold model on data that included its own training sessions. All numbers in this paper replace those results; the earlier ablation, baseline and latency tables were not supported by experiments and have been removed.
+
+\subsection{Baseline and Statistics}
+As a reference we use a minimal CNN (two convolutional layers with batch normalisation and ReLU, global average pooling and a linear layer; 3,330 parameters) trained for a fixed 15 epochs per fold with no model selection, under the same folds. Differences in per-session accuracy are tested with the two-sided Wilcoxon signed-rank test over the 23 sessions. Precision, recall and specificity treat drowsy as the positive class; F1 is macro-averaged.
+
+\subsection{Hardware and Software}
+Experiments ran on a laptop with an AMD Ryzen 5 7235HS CPU, an NVIDIA GeForce RTX 3050 laptop GPU (6\,GB) and 24\,GB of RAM under Windows 11, using Python 3.14, PyTorch 2.11 (CUDA 12.8), scikit-learn 1.9, NumPy 2.5, SciPy 1.18 and Streamlit 1.64. One fold takes roughly 10--20 minutes to train on this GPU.
+
+%======================================================================
+\section{Results}
+\label{sec:results}
+
+\begin{table*}[t]
+\caption{Held-Out Results on 23 Sessions (162,817 Windows). Accuracy Is Pooled Over All Windows; Std Is Across Sessions. Drowsy Is the Positive Class.}
+\label{tab:main}
+\centering
+\footnotesize
+\setlength{\tabcolsep}{5pt}
+\begin{tabular}{@{}llcccccccc@{}}
+\toprule
+\textbf{Model} & \textbf{Smoothing} & \textbf{Acc. (\%)} & \textbf{Std} & \textbf{Precision} & \textbf{Recall} & \textbf{Specificity} & \textbf{Macro F1} & \textbf{AUC} & \textbf{Sessions $\geq$80\%} \\
+\midrule
+\multicolumn{2}{@{}l}{Always predict ``alert''} & 65.29 & -- & -- & 0.000 & 1.000 & 0.395 & 0.500 & -- \\
+\input{tables/main_results.tex}
+\bottomrule
+\end{tabular}
+\end{table*}
+
+\subsection{Overall Performance (RQ1--RQ3)}
+Table~\ref{tab:main} summarises all configurations. Every network clearly beats the always-alert rule (65.29\%) and the minimal CNN (74.10\%, AUC 0.751). Single models reach 76.45--77.89\% without smoothing; per-session normalisation (v3) mainly raises specificity, while 4\,s windows (v4) give the best single-model AUC (0.810).
+
+Causal smoothing is the largest single improvement: +5.2 points for v2 (76.45$\rightarrow$81.66\%) and AUC 0.798$\rightarrow$0.863. Averaging the three variants adds +3.0 points before smoothing (79.41\%, $p=3.5\times10^{-4}$, better on 19/23 sessions) and gives the best overall result after smoothing: \textbf{83.40\% accuracy, macro-F1 0.807, AUC 0.864, specificity 0.925}, with 18 of 23 sessions at or above 80\%. The final system is significantly better than both the baseline ($p=4.8\times10^{-7}$, 22/23 sessions) and the unsmoothed single model ($p=3.3\times10^{-6}$, 21/23). However, its advantage over the smoothed single model v2 (+1.7 points) is \emph{not} significant ($p=0.33$, better on 11/23 sessions), and v3 versus v2 after smoothing is also not significant ($p=0.72$). Smoothing is therefore the essential component; the ensemble gives a modest, consistent-in-aggregate but session-dependent improvement.
+
+Recall for the drowsy class remains the main weakness: the final system detects 66.3\% of drowsy windows while raising false alarms on only 7.5\% of alert windows (Fig.~\ref{fig:cm}). Many misses occur at the start and end of drowsy episodes, where the 45\,s average lags behind the label (Fig.~\ref{fig:timeline}).
+
+\begin{figure}[t]
+\centering
+\includegraphics[width=0.95\columnwidth]{fig_roc.png}
+\caption{ROC curves on all held-out windows.}
+\label{fig:roc}
+\end{figure}
+
+\begin{figure}[t]
+\centering
+\includegraphics[width=0.8\columnwidth]{fig_confusion.png}
+\caption{Confusion matrix of the final system over all 162,817 held-out windows (row percentages).}
+\label{fig:cm}
+\end{figure}
+
+\begin{figure*}[t]
+\centering
+\includegraphics[width=0.95\textwidth]{fig_timeline.png}
+\caption{Session 23 (the median-accuracy session of the final system). Shaded regions are drowsy according to PERCLOS. The per-window ensemble output (grey) is noisy; the 45\,s causal average (green) follows the drowsy episodes with a short lag.}
+\label{fig:timeline}
+\end{figure*}
+
+\subsection{Per-Session Results}
+Fig.~\ref{fig:sessions} and Table~\ref{tab:sessions} list every test session. Accuracy ranges from 65.7\% to 94.4\%. Smoothing and ensembling help most on sessions where the single model was weak (session 1: 56.0$\rightarrow$65.7\%; session 12: 59.3$\rightarrow$85.8\%; session 22: 75.3$\rightarrow$92.8\%), but three sessions (1, 4 and 15) remain below 70\%. Accuracy alone can flatter sessions with few drowsy windows: sessions 14, 20 and 21 exceed 80\% accuracy but have macro-F1 below 0.5, because most of their drowsy windows are missed. We did not analyse why these sessions are harder; label noise near the 0.5 PERCLOS threshold and individual differences in EEG are plausible explanations to investigate.
+
+\begin{figure*}[t]
+\centering
+\includegraphics[width=0.95\textwidth]{fig_per_session.png}
+\caption{Accuracy per held-out session for the final system (bars) and the unsmoothed single model v2 (black ticks).}
+\label{fig:sessions}
+\end{figure*}
+
+\begin{table}[t]
+\caption{Per-Session Results. Raw = Model v2 Without Smoothing; Final = Ensemble + 45\,s Smoothing.}
+\label{tab:sessions}
+\centering
+\scriptsize
+\setlength{\tabcolsep}{3pt}
+\begin{tabular}{@{}crcrrcc@{}}
+\toprule
+\textbf{Sess.} & \textbf{Windows} & \textbf{Alert / Drowsy} & \textbf{Raw} & \textbf{Final} & \textbf{F1} & \textbf{AUC} \\
+ & & & \textbf{(\%)} & \textbf{(\%)} & & \\
+\midrule
+\input{tables/per_session.tex}
+\bottomrule
+\end{tabular}
+\end{table}
+
+\subsection{Sensitivity to the Smoothing Window}
+Fig.~\ref{fig:smoothing} sweeps the window length. Accuracy rises steeply up to about 30\,s and is flat between 30 and 90\,s (83.0--83.6\% for the ensemble), so the result does not depend on the exact choice of 45\,s. When the window is instead chosen per fold on the validation sessions, v2 reaches 81.8\%, essentially the same as with the fixed 45\,s window (81.7\%). The sweep is shown on test data for sensitivity only; it was not used to pick $K$.
+
+\begin{figure}[t]
+\centering
+\includegraphics[width=0.95\columnwidth]{fig_smoothing.png}
+\caption{Accuracy versus causal smoothing window. The dotted line marks the 45\,s window used throughout.}
+\label{fig:smoothing}
+\end{figure}
+
+\subsection{Noise Robustness (RQ4)}
+Table~\ref{tab:noise} and Fig.~\ref{fig:noise} apply the noise model of~\eqref{eq:noise} to the held-out sessions. \NOISETEXT
+
+\begin{table}[t]
+\caption{Held-Out Accuracy (\%) Under Additive Gaussian Noise.}
+\label{tab:noise}
+\centering
+\scriptsize
+\setlength{\tabcolsep}{3pt}
+\begin{tabular}{@{}cccccccc@{}}
+\toprule
+& & \multicolumn{3}{c}{\textbf{Single models, raw}} & \textbf{Ens.} & \textbf{v2} & \textbf{Final} \\
+\cmidrule(lr){3-5}
+$\gamma$ & \textbf{SNR (dB)} & v2 & v3 & v4 & raw & 45\,s & \\
+\midrule
+\input{tables/noise.tex}
+\bottomrule
+\end{tabular}
+\end{table}
+
+\begin{figure}[t]
+\centering
+\includegraphics[width=0.95\columnwidth]{fig_noise.png}
+\caption{Accuracy under additive Gaussian noise ($\gamma$ as a percentage of the signal standard deviation; 50\% $\approx$ 6\,dB SNR).}
+\label{fig:noise}
+\end{figure}
+
+\subsection{Inference Latency (RQ5)}
+Table~\ref{tab:latency} reports the measured time for one update (batch size 1, median and 95th percentile over 500 runs after 50 warm-up runs). \LATENCYTEXT
+
+\begin{table}[t]
+\caption{Measured Inference Time per Update (ms, Median / 95th Percentile).}
+\label{tab:latency}
+\centering
+\footnotesize
+\begin{tabular}{@{}lcc@{}}
+\toprule
+\textbf{Configuration} & \textbf{GPU (RTX 3050)} & \textbf{CPU (Ryzen 5)} \\
+\midrule
+\input{tables/latency.tex}
+\bottomrule
+\end{tabular}
+\end{table}
+
+%======================================================================
+\section{Interactive Dashboard}
+A Streamlit dashboard replays any held-out session in real time: it plots the five EEG channels, the raw and 45\,s-smoothed drowsiness probability against the PERCLOS ground truth, the current decision and a running agreement score, and lets the user inject noise. A results view shows the held-out metrics, per-session accuracy, ROC curve, confusion matrix and noise curves. The live view uses the v2 fold model of the replayed session, so every prediction shown is on unseen data.
+
+%======================================================================
+\section{Discussion and Limitations}
+
+\textbf{What drives performance.} Most of the gain over a single model comes from integrating evidence over time, which is consistent with drowsiness being a slowly varying state while each EEG window is short and noisy. Model diversity (window length and normalisation) adds a smaller gain. Because the smoothing is causal, it can run online, but alarms are delayed by up to tens of seconds; a deployed system could combine a fast detector for microsleeps with this slower vigilance estimate.
+
+\textbf{Limitations.}
+\begin{itemize}[leftmargin=*]
+  \item \emph{Montage and hardware.} The five channels are temporal and parieto-occipital sites recorded with research-grade wet electrodes. Consumer headbands typically use other positions (for example forehead and behind-the-ear sites) and dry electrodes, so performance on such devices is untested.
+  \item \emph{Noise model.} Additive Gaussian noise does not reproduce motion, contact loss or ocular artefacts.
+  \item \emph{Components not ablated.} We have not trained ablated networks (without SEN, attention or BiLSTM), so the individual contribution of each architectural component is unknown; the noise results show robustness of the whole network, not of the SEN alone.
+  \item \emph{Sample size.} 23 sessions from 21 participants in a simulator; real driving may differ.
+  \item \emph{Labels.} PERCLOS is a behavioural proxy for drowsiness, binarised at 0.5; windows near the threshold are inherently ambiguous.
+  \item \emph{Drowsy recall.} About one third of drowsy windows are missed, mostly around episode boundaries.
+\end{itemize}
+
+%======================================================================
+\section{Conclusion and Future Work}
+With only five EEG channels and strict leave-one-session-out evaluation, our pipeline classifies alert versus drowsy driving with 83.40\% accuracy (macro-F1 0.807, AUC 0.864), 18 of 23 unseen sessions at or above 80\%, and real-time inference on a laptop. The key ingredients are leak-free model selection, causal temporal smoothing and a small ensemble of model variants. Future work will (i) record data with consumer-grade dry-electrode headsets at their native positions, (ii) run component ablations and compare against established architectures under the same protocol, (iii) evaluate with realistic artefacts, and (iv) reduce detection lag and improve drowsy recall, for example with adaptive smoothing or continuous PERCLOS regression.
+
+%======================================================================
+\appendix
+\section*{Training Hyper-parameters}
+\begin{table}[h]
+\centering
+\footnotesize
+\begin{tabular}{@{}ll@{}}
+\toprule
+\textbf{Setting} & \textbf{Value} \\
+\midrule
+Channels & FT7, FT8, T7, PZ, O2 \\
+Windows & 2\,s / 1\,s step (v2, v3); 4\,s / 2\,s step (v4) \\
+Filtering & Butterworth 0.5--45\,Hz (order 5), notch 50\,Hz \\
+Optimiser & AdamW, lr $10^{-3}$, weight decay $10^{-4}$ \\
+Schedule & Cosine annealing to $10^{-6}$, max 40 epochs \\
+Batch size & 256 \\
+Early stopping & Patience 10 on validation accuracy \\
+Validation & 3 sessions per fold (seed 42) \\
+Loss & Class-weighted cross-entropy \\
+Regularisation & Dropout 0.25 (EEGNet), 0.3 (SEN, LSTM), 0.4/0.3 (head) \\
+Gradient clipping & Max norm 1.0 \\
+Smoothing & Causal mean over 45\,s, threshold 0.5 \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+%======================================================================
+\begin{thebibliography}{99}
+\footnotesize
+
+\bibitem{who2023road}
+World Health Organization, ``Global status report on road safety 2023,'' WHO, Geneva, Switzerland, 2023.
+
+\bibitem{zheng2017seedvig}
+W.-L.~Zheng and B.-L.~Lu, ``A multimodal approach to estimating vigilance using EEG and forehead EOG,'' \emph{J. Neural Eng.}, vol.~14, no.~2, art.~026017, 2017.
+
+\bibitem{duan2012differential}
+R.-N.~Duan, J.-Y.~Zhu, and B.-L.~Lu, ``Differential entropy feature for EEG-based vigilance estimation,'' in \emph{Proc. 34th Annu. Int. Conf. IEEE EMBS}, 2012, pp.~6627--6630.
+
+\bibitem{chai2016driver}
+R.~Chai, G.~R.~Naik, T.~N.~Nguyen, S.~H.~Ling, Y.~Tran, A.~Craig, and H.~T.~Nguyen, ``Driver fatigue classification with independent component by entropy rate bound minimization analysis in an EEG-based system,'' \emph{IEEE J. Biomed. Health Inform.}, vol.~21, no.~3, pp.~715--724, 2017.
+
+\bibitem{schirrmeister2017deep}
+R.~T.~Schirrmeister \emph{et al.}, ``Deep learning with convolutional neural networks for EEG decoding and visualization,'' \emph{Hum. Brain Mapp.}, vol.~38, no.~11, pp.~5391--5420, 2017.
+
+\bibitem{lawhern2018eegnet}
+V.~J.~Lawhern, A.~J.~Solon, N.~R.~Waytowich, S.~M.~Gordon, C.~P.~Hung, and B.~J.~Lance, ``EEGNet: a compact convolutional neural network for EEG-based brain--computer interfaces,'' \emph{J. Neural Eng.}, vol.~15, no.~5, art.~056013, 2018.
+
+\bibitem{vaswani2017attention}
+A.~Vaswani \emph{et al.}, ``Attention is all you need,'' in \emph{Adv. Neural Inf. Process. Syst.}, vol.~30, 2017, pp.~5998--6008.
+
+\bibitem{cui2022compact}
+J.~Cui, Z.~Lan, Y.~Liu, R.~Li, F.~Li, O.~Sourina, and W.~M\"uller-Wittig, ``A compact and interpretable convolutional neural network for cross-subject driver drowsiness detection from single-channel EEG,'' \emph{Methods}, vol.~202, pp.~173--184, 2022.
+
+\bibitem{zhang2021eegdenoisenet}
+H.~Zhang, M.~Zhao, C.~Wei, D.~Mantini, Z.~Li, and Q.~Liu, ``EEGdenoiseNet: a benchmark dataset for deep learning solutions of EEG denoising,'' \emph{J. Neural Eng.}, vol.~18, no.~5, art.~056057, 2021.
+
+\bibitem{ronneberger2015u}
+O.~Ronneberger, P.~Fischer, and T.~Brox, ``U-Net: Convolutional networks for biomedical image segmentation,'' in \emph{Proc. MICCAI}, 2015, pp.~234--241.
+
+\end{thebibliography}
+
+\end{document}
