@@ -102,7 +102,7 @@ pip install -r requirements.txt
 No SEED-VIG data is in this repo (it is distributed by the lab on request and must not be republished).
 
 1. Request access at: https://bcmi.sjtu.edu.cn/home/seed/seed-vig.html
-2. Place the 23 raw EEG files and the 23 PERCLOS label files (same file names) into:
+2. Place the 23 raw EEG files and the 23 PERCLOS label files into:
 
 ```
 SEED-VIG/
