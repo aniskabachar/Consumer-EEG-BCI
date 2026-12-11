@@ -109,7 +109,7 @@ Retraining is stochastic and may not produce byte-identical checkpoints or ident
 
 ## Paper and citation
 
-The manuscript supplied by the authors is [`paper/paper_final.docx`](paper/paper_final.docx). [`paper/neurovigi_paper_v2.tex`](paper/neurovigi_paper_v2.tex) is the editable TeX version with the same headline results; the root-level `neurovigi_paper.tex` is an earlier draft. A compiled PDF is not included yet. To compile the TeX version, install the IEEEtran LaTeX class and required packages, then run from `paper/`:
+The manuscript supplied by the authors is [`paper/paper_final.docx`](paper/paper_final.docx). [`paper/neurovigi_paper_v2.tex`](paper/neurovigi_paper_v2.tex) is the editable TeX version with the same headline results. A compiled PDF is not included yet. To compile the TeX version, install the IEEEtran LaTeX class and required packages, then run from `paper/`:
 
 ```bash
 cd paper
@@ -117,13 +117,13 @@ pdflatex -interaction=nonstopmode -halt-on-error neurovigi_paper_v2.tex
 pdflatex -interaction=nonstopmode -halt-on-error neurovigi_paper_v2.tex
 ```
 
-The repository DOI will be added after Zenodo archival:
+**Software DOI badge placeholder:** replace this with the software DOI after creating the approved GitHub release. Do not use the paper DOI for the software badge.
 
-[![DOI](https://zenodo.org/badge/DOI/10.5281/zenodo.XXXXXXX.svg)](https://doi.org/10.5281/zenodo.XXXXXXX)
+[![Software DOI](https://zenodo.org/badge/DOI/10.5281/zenodo.XXXXXXXX.svg)](https://doi.org/10.5281/zenodo.XXXXXXXX)
 
-Please cite the paper and repository (replace the DOI placeholder when available):
+Please cite the paper with its paper-record DOI:
 
-> Aniska Bachar, Altamash Shaikh, and Deepthi Rapeti. “Few-Channel EEG Driver Drowsiness Detection with a Signal-Enhanced Deep Network, Causal Smoothing and Leak-Free Cross-Session Evaluation.” Manuscript, 2026. https://doi.org/10.5281/zenodo.XXXXXXX.
+> Aniska Bachar, Altamash Shaikh, and Deepthi Rapeti. “Few-Channel EEG Driver Drowsiness Detection with a Signal-Enhanced Deep Network, Causal Smoothing and Leak-Free Cross-Session Evaluation.” Manuscript, 2026. https://doi.org/10.5281/zenodo.25087045.
 
 When using SEED-VIG, also cite its dataset paper:
 

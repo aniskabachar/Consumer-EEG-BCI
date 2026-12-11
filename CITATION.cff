@@ -1,0 +1,30 @@
+cff-version: 1.2.0
+message: "If you use this software, please cite the associated paper and the software version."
+title: "Consumer EEG BCI: Few-Channel Driver Drowsiness Detection"
+authors:
+  - family-names: Bachar
+    given-names: Aniska
+    affiliation: Thakur College of Engineering and Technology
+  - family-names: Shaikh
+    given-names: Altamash
+    affiliation: Thakur College of Engineering and Technology
+  - family-names: Rapeti
+    given-names: Deepthi
+    affiliation: Thakur College of Engineering and Technology
+license: MIT
+repository-code: "https://github.com/aniskabachar/Consumer-EEG-BCI"
+preferred-citation:
+  type: article
+  title: "Few-Channel EEG Driver Drowsiness Detection with a Signal-Enhanced Deep Network, Causal Smoothing and Leak-Free Cross-Session Evaluation"
+  authors:
+    - family-names: Bachar
+      given-names: Aniska
+      affiliation: Thakur College of Engineering and Technology
+    - family-names: Shaikh
+      given-names: Altamash
+      affiliation: Thakur College of Engineering and Technology
+    - family-names: Rapeti
+      given-names: Deepthi
+      affiliation: Thakur College of Engineering and Technology
+  doi: "10.5281/zenodo.25087045"
+  year: 2026
