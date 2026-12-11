@@ -13,6 +13,10 @@ authors:
     affiliation: Thakur College of Engineering and Technology
 license: MIT
 repository-code: "https://github.com/aniskabachar/Consumer-EEG-BCI"
+references:
+  - type: software
+    title: "Consumer-EEG-BCI software archive"
+    doi: "10.5281/zenodo.25090517"
 preferred-citation:
   type: article
   title: "Few-Channel EEG Driver Drowsiness Detection with a Signal-Enhanced Deep Network, Causal Smoothing and Leak-Free Cross-Session Evaluation"

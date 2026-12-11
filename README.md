@@ -119,7 +119,7 @@ pdflatex -interaction=nonstopmode -halt-on-error neurovigi_paper_v2.tex
 
 **Software DOI badge placeholder:** replace this with the software DOI after creating the approved GitHub release. Do not use the paper DOI for the software badge.
 
-[![Software DOI](https://zenodo.org/badge/DOI/10.5281/zenodo.XXXXXXXX.svg)](https://doi.org/10.5281/zenodo.XXXXXXXX)
+[![Software DOI](https://zenodo.org/badge/DOI/10.5281/zenodo.25090517.svg)](https://doi.org/10.5281/zenodo.25090517)
 
 Please cite the paper with its paper-record DOI:
 
