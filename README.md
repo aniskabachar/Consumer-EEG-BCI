@@ -109,7 +109,7 @@ Retraining is stochastic and may not produce byte-identical checkpoints or ident
 
 ## Paper and citation
 
-The current paper source is [`paper/neurovigi_paper_v2.tex`](paper/neurovigi_paper_v2.tex). Compile it from `paper/` with `pdflatex` twice after installing the IEEEtran LaTeX class and required packages:
+The current paper source is [`paper/neurovigi_paper_v2.tex`](paper/neurovigi_paper_v2.tex). The root-level `neurovigi_paper.tex` is an earlier draft; use the v2 source for the current results. Compile v2 from `paper/` with `pdflatex` twice after installing the IEEEtran LaTeX class and required packages:
 
 ```bash
 cd paper
