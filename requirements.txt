@@ -19,6 +19,10 @@ tqdm>=4.65
 matplotlib>=3.7
 pandas>=2.0
 
+# Dashboard
+plotly>=5.20
+streamlit>=1.40
+
 # Optional: for model optimization / deployment
 # onnx>=1.14
 # onnxruntime>=1.15

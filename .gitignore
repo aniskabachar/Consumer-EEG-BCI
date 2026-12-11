@@ -1,30 +1,29 @@
-# ─── Files that CANNOT go to GitHub (>100 MB hard limit) ───────
-# Raw EEG recordings are 98-122 MB each — ALL exceed GitHub's limit
-SEED-VIG/Raw_Data/*.mat
+# SEED-VIG files require an individual request/license from BCMI/SJTU.
+# Never commit raw recordings, labels, or the lab's derived feature files.
+SEED-VIG/**/*.mat
+SEED-VIG/Raw_Data/
+SEED-VIG/EEG_Feature_2Hz/
+SEED-VIG/EEG_Feature_5Bands/
+SEED-VIG/EOG_Feature/
+SEED-VIG/Forehead_EEG/
+SEED-VIG/perclos_labels/
 
-# ─── SEED-VIG data (incl. PERCLOS labels): obtained from the lab on request — NEVER publish ───
-SEED-VIG/
-processed_data/EEG_Feature_2Hz/
-
-# Processed datasets (0.6–1.2 GB each) — too big, and derived from SEED-VIG
+# Generated processed EEG and per-fold probability caches.
 processed_data/*.npz
-
-# Per-fold probability caches (contain per-epoch labels; regenerate with
-# python -m evaluation.postprocess)
+processed_data/**/*.npz
 processed_data/**/fold_probs.npz
+processed_data/EEG_Feature_2Hz/
+processed_data/retrained_*/
 
-# ─── Python cache & virtual env (never push these) ──────────────
+# Python and virtual environments.
 __pycache__/
-*.pyc
-*.pyo
-*.pyd
+*.py[cod]
 venv/
 env/
 .venv/
 
-# ─── System files ───────────────────────────────────────────────
+# Local/system files and editor artifacts.
 .DS_Store
 Thumbs.db
-
-# ─── Jupyter / IDE ──────────────────────────────────────────────
-.ipynb_checkpoints/paper_overleaf.zip
+desktop.ini
+.ipynb_checkpoints/
