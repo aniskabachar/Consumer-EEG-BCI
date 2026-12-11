@@ -97,7 +97,7 @@ Retraining is stochastic and may not produce byte-identical checkpoints or ident
 | Path | Contents |
 |---|---|
 | `data_processing/` | SEED-VIG preprocessing and inspection utilities |
-| `models/`, `evaluation/models/` | Model definitions used by training and evaluation |
+| `evaluation/models/` | Model definitions used by training and evaluation |
 | `training/` | Leave-one-session-out model training |
 | `evaluation/` | Post-processing, ensemble evaluation, metrics, and plots |
 | `deployment/`, `backend/`, `app.py` | Inference and demo/dashboard code |
