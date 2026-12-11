@@ -72,6 +72,14 @@ python -m evaluation.ensemble --sets v2:1 v3:1 v4:2 --root ./processed_data --wi
 
 In the output, the `v2+v3+v4` row under `[45 s smoothing]` is the paper's final ensemble. The checked-in result is 0.8340 accuracy, 0.8070 macro-F1, and 0.8636 AUC. The output also shows raw (unsmoothed) results and the validation-selected ensemble result; those are different protocols/rows and should not be substituted for the fixed three-model result.
 
+For the paper's minimal-CNN comparison, run:
+
+```bash
+python baseline_shallow_cnn.py --data_path ./processed_data/seed_vig_5ch_processed.npz --epochs 15
+```
+
+The paper reports 74.10% accuracy, 0.704 macro-F1, and 0.751 AUC for this baseline. The baseline script does not set a random seed, so a fresh training run may vary slightly; it also writes `baseline_roc_data.npz` in the repository root.
+
 ### Optional: retrain the fold models
 
 To train fresh checkpoints instead of using the tracked ones, run the following for each processed variant. Training uses 23 held-out sessions, 3 validation sessions per fold, 40 epochs maximum, batch size 256, and patience 10. Save to a new directory so existing tracked checkpoints remain untouched.
