@@ -109,7 +109,7 @@ Retraining is stochastic and may not produce byte-identical checkpoints or ident
 
 ## Paper and citation
 
-The current paper source is [`paper/neurovigi_paper_v2.tex`](paper/neurovigi_paper_v2.tex). The root-level `neurovigi_paper.tex` is an earlier draft; use the v2 source for the current results. Compile v2 from `paper/` with `pdflatex` twice after installing the IEEEtran LaTeX class and required packages:
+The manuscript supplied by the authors is [`paper/paper_final.docx`](paper/paper_final.docx). [`paper/neurovigi_paper_v2.tex`](paper/neurovigi_paper_v2.tex) is the editable TeX version with the same headline results; the root-level `neurovigi_paper.tex` is an earlier draft. A compiled PDF is not included yet. To compile the TeX version, install the IEEEtran LaTeX class and required packages, then run from `paper/`:
 
 ```bash
 cd paper
@@ -123,7 +123,7 @@ The repository DOI will be added after Zenodo archival:
 
 Please cite the paper and repository (replace the DOI placeholder when available):
 
-> Aniska Bachar, Altamash Shaikh, and Deepthi Rapeti. “AI-Enhanced Signal Processing Pipeline for Consumer-Grade EEG-Based Brain-Computer Interface: Few-Channel Driver Drowsiness Detection with Leak-Free Cross-Session Evaluation.” Manuscript, 2026. https://doi.org/10.5281/zenodo.XXXXXXX.
+> Aniska Bachar, Altamash Shaikh, and Deepthi Rapeti. “Few-Channel EEG Driver Drowsiness Detection with a Signal-Enhanced Deep Network, Causal Smoothing and Leak-Free Cross-Session Evaluation.” Manuscript, 2026. https://doi.org/10.5281/zenodo.XXXXXXX.
 
 When using SEED-VIG, also cite its dataset paper:
 
